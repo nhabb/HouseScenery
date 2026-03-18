@@ -1,8 +1,7 @@
 #ifndef FG_HPP
 #define FG_HPP
-#include "floor.cpp"
-#include "house.cpp"
-#include <iostream>
-using namespace std;
+
+#include <GL/glut.h>
+#include <cmath>
 
 #endif
