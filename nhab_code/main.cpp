@@ -38,10 +38,14 @@ static float carLX[2]  = { 205.0f, 110.0f };           // left-going cars
 static float cloudX[4] = {   5.0f,  55.0f, 105.0f, 160.0f };
 static float cloudY[4] = { 130.0f, 138.0f, 125.0f, 133.0f };
 
-static float wheelAngle = 0.0f;   // degrees, rotates every frame
+static float wheelAngleR = 0.0f;  // right-going cars wheel angle
+static float wheelAngleL = 0.0f;  // left-going cars wheel angle
 
-static float charX   =   8.0f;    // walking character position
-static float charLeg =   0.0f;    // leg-swing phase (radians)
+static float charX      =   8.0f;  // walking character position
+static float charLeg    =   0.0f;  // leg-swing phase (radians)
+static bool  charLeft   = false;   // keyboard state: left held
+static bool  charRight  = false;   // keyboard state: right held
+static bool  charFacing = true;    // true = facing right
 
 static int   lightState = 0;       // 0=Red  1=Yellow  2=Green
 static float lightTimer = 0.0f;
@@ -80,8 +84,8 @@ static void drawSky()
 {
     glBegin(GL_QUADS);
         glColor3f(0.53f, 0.81f, 0.98f);   // horizon
-        glVertex2f(  0,  65);
-        glVertex2f(200,  65);
+        glVertex2f(  0,  75);
+        glVertex2f(200,  75);
         glColor3f(0.15f, 0.42f, 0.80f);   // zenith
         glVertex2f(200, 150);
         glVertex2f(  0, 150);
@@ -107,23 +111,23 @@ static void drawGround()
 
     // Road surface
     glColor3f(0.21f, 0.21f, 0.24f);
-    Rect(0, 38, 200, 27);
+    Rect(0, 38, 200, 37);
 
     // Lane separator – yellow dashed
     glColor3f(1.0f, 0.85f, 0.0f);
     glLineWidth(1.2f);
     glEnable(GL_LINE_STIPPLE);
     glLineStipple(3, 0x00FF);
-    glBegin(GL_LINES); glVertex2f(0, 51.5f); glVertex2f(200, 51.5f); glEnd();
+    glBegin(GL_LINES); glVertex2f(0, 56.5f); glVertex2f(200, 56.5f); glEnd();
     glDisable(GL_LINE_STIPPLE);
 
     // Top sidewalk
     glColor3f(0.76f, 0.76f, 0.76f);
-    Rect(0, 65, 200, 7);
+    Rect(0, 75, 200, 7);
 
     // Thin grass strip
     glColor3f(0.27f, 0.60f, 0.15f);
-    Rect(0, 72, 200, 5);
+    Rect(0, 82, 200, 5);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -132,8 +136,8 @@ static void drawGround()
 static void drawCrosswalk()
 {
     glColor3f(0.90f, 0.90f, 0.90f);
-    for (int i = 0; i < 6; i++)
-        Rect(116.0f, 38.0f + i * 4.4f, 8.0f, 2.6f);
+    for (int i = 0; i < 8; i++)
+        Rect(116.0f, 38.0f + i * 4.5f, 8.0f, 2.8f);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -155,7 +159,7 @@ static void drawCloud(float x, float y)
 static void drawBuilding(float x, float w, float h,
                          float r, float g, float b)
 {
-    const float BASE_Y = 77.0f;
+    const float BASE_Y = 87.0f;
 
     // Body
     glColor3f(r, g, b);
@@ -202,7 +206,7 @@ static void drawBuildings()
 // ─────────────────────────────────────────────────────────────────────────────
 //  Wheel  (uses global wheelAngle for spoke rotation)
 // ─────────────────────────────────────────────────────────────────────────────
-static void drawWheel(float cx, float cy, float r)
+static void drawWheel(float cx, float cy, float r, float angle)
 {
     // Tyre
     glColor3f(0.12f, 0.12f, 0.12f);
@@ -215,7 +219,7 @@ static void drawWheel(float cx, float cy, float r)
     // Spokes
     glPushMatrix();
         glTranslatef(cx, cy, 0.0f);
-        glRotatef(wheelAngle, 0.0f, 0.0f, 1.0f);
+        glRotatef(angle, 0.0f, 0.0f, 1.0f);
         glColor3f(0.45f, 0.45f, 0.50f);
         glLineWidth(1.2f);
         glBegin(GL_LINES);
@@ -237,11 +241,11 @@ static void drawWheel(float cx, float cy, float r)
 // ─────────────────────────────────────────────────────────────────────────────
 static void drawCar(float x, float y,
                     float r, float g, float b,
-                    bool facingRight)
+                    bool facingRight, float wAngle)
 {
     // Wheels (drawn behind body)
-    drawWheel(x +  5.5f, y + 1.5f, 2.9f);
-    drawWheel(x + 19.5f, y + 1.5f, 2.9f);
+    drawWheel(x +  5.5f, y + 1.5f, 2.9f, wAngle);
+    drawWheel(x + 19.5f, y + 1.5f, 2.9f, wAngle);
 
     // Lower body
     glColor3f(r, g, b);
@@ -322,13 +326,14 @@ static void drawCharacter(float x)
         glVertex2f(x, Y + 3.5f);
     glEnd();
 
-    // Arms (swing opposite to legs)
-    float arm = sinf(charLeg) * 1.8f;
+    // Arms (swing opposite to legs; flip when facing left)
+    float swing = sinf(charLeg) * 1.8f;
+    if (!charFacing) swing = -swing;
     glBegin(GL_LINES);
-        glVertex2f(x,            Y + 6.5f);
-        glVertex2f(x - 2.2f - arm, Y + 4.5f);
-        glVertex2f(x,            Y + 6.5f);
-        glVertex2f(x + 2.2f + arm, Y + 4.5f);
+        glVertex2f(x,              Y + 6.5f);
+        glVertex2f(x - 2.2f - swing, Y + 4.5f);
+        glVertex2f(x,              Y + 6.5f);
+        glVertex2f(x + 2.2f + swing, Y + 4.5f);
     glEnd();
 
     // Legs
@@ -373,7 +378,7 @@ void display()
         { 0.90f, 0.55f, 0.10f }
     };
     for (int i = 0; i < 3; i++)
-        drawCar(carRX[i], 39.0f, RC[i][0], RC[i][1], RC[i][2], true);
+        drawCar(carRX[i], 39.0f, RC[i][0], RC[i][1], RC[i][2], true,  wheelAngleR);
 
     // Left-going cars  (top lane, car bottom at y=52)
     //  colours: purple  /  green
@@ -382,10 +387,10 @@ void display()
         { 0.14f, 0.64f, 0.24f }
     };
     for (int i = 0; i < 2; i++)
-        drawCar(carLX[i], 52.0f, LC[i][0], LC[i][1], LC[i][2], false);
+        drawCar(carLX[i], 58.0f, LC[i][0], LC[i][1], LC[i][2], false, wheelAngleL);
 
     // Traffic light (pole base on top sidewalk)
-    drawTrafficLight(122.0f, 65.0f);
+    drawTrafficLight(122.0f, 75.0f);
 
     // Walking character
     drawCharacter(charX);
@@ -409,32 +414,61 @@ void update(int /*value*/)
     else if (lightState == 2 && lightTimer > 4.0f) { lightState = 0; lightTimer = 0; }
 
     // ── Right-going cars ─────────────────────────────────────────────────────
-    for (int i = 0; i < 3; i++) {
-        float front = carRX[i] + 25.0f;           // right edge of car
-        bool  red   = (lightState == 0);
-        bool  atLine = (front >= STOP_R - 0.5f) && (front <= STOP_R + SPEED_R + 1.0f);
+    {
+        const float GAP = 2.0f;
+        // Each car's effective stop front = STOP_R, unless a car ahead forces it back
+        float stopFront[3] = { STOP_R, STOP_R, STOP_R };
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) {
+                if (j == i) continue;
+                if (carRX[j] > carRX[i]) {         // car j is ahead of car i
+                    float limit = carRX[j] - GAP;  // i's front must not pass here
+                    if (limit < stopFront[i]) stopFront[i] = limit;
+                }
+            }
 
-        if (!(red && atLine))
-            carRX[i] += SPEED_R;
-
-        if (carRX[i] > 210.0f) carRX[i] = -28.0f;
+        for (int i = 0; i < 3; i++) {
+            float front  = carRX[i] + 25.0f;
+            bool  red    = (lightState == 0);
+            bool  atLine = red && (front >= stopFront[i] - 0.5f)
+                               && (front <= stopFront[i] + SPEED_R + 1.0f);
+            if (!atLine) carRX[i] += SPEED_R;
+            if (carRX[i] > 210.0f) carRX[i] = -28.0f;
+        }
     }
 
     // ── Left-going cars ──────────────────────────────────────────────────────
-    for (int i = 0; i < 2; i++) {
-        float front = carLX[i];                    // left edge of car
-        bool  red   = (lightState == 0);
-        bool  atLine = (front <= STOP_L + 0.5f) && (front >= STOP_L - SPEED_L - 1.0f);
+    {
+        const float GAP = 2.0f;
+        // Each car's effective stop left = STOP_L, unless a car ahead forces it forward
+        float stopLeft[2] = { STOP_L, STOP_L };
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++) {
+                if (j == i) continue;
+                if (carLX[j] < carLX[i]) {                    // car j is ahead of car i
+                    float limit = carLX[j] + 25.0f + GAP;     // i's left must not go below here
+                    if (limit > stopLeft[i]) stopLeft[i] = limit;
+                }
+            }
 
-        if (!(red && atLine))
-            carLX[i] -= SPEED_L;
-
-        if (carLX[i] < -28.0f) carLX[i] = 210.0f;
+        for (int i = 0; i < 2; i++) {
+            float front  = carLX[i];
+            bool  red    = (lightState == 0);
+            bool  atLine = red && (front <= stopLeft[i] + 0.5f)
+                               && (front >= stopLeft[i] - SPEED_L - 1.0f);
+            if (!atLine) carLX[i] -= SPEED_L;
+            if (carLX[i] < -28.0f) carLX[i] = 210.0f;
+        }
     }
 
     // ── Wheels ───────────────────────────────────────────────────────────────
-    wheelAngle -= 7.5f;
-    if (wheelAngle < -360.0f) wheelAngle += 360.0f;
+    // Spin wheels only when cars are actually moving (not stopped on red)
+    if (lightState != 0) {
+        wheelAngleR -= 7.5f;
+        if (wheelAngleR < -360.0f) wheelAngleR += 360.0f;
+        wheelAngleL += 7.5f;
+        if (wheelAngleL >  360.0f) wheelAngleL -= 360.0f;
+    }
 
     // ── Clouds ───────────────────────────────────────────────────────────────
     for (int i = 0; i < 4; i++) {
@@ -443,12 +477,35 @@ void update(int /*value*/)
     }
 
     // ── Walking character ────────────────────────────────────────────────────
-    charX   += 0.20f;
-    charLeg += 0.13f;
-    if (charX > 206.0f) charX = -10.0f;
+    if (charLeft) {
+        charX      -= 0.20f;
+        charLeg    -= 0.13f;
+        charFacing  = false;
+        if (charX < 3.0f) charX = 3.0f;
+    } else if (charRight) {
+        charX      += 0.20f;
+        charLeg    += 0.13f;
+        charFacing  = true;
+        if (charX > 197.0f) charX = 197.0f;
+    }
 
     glutPostRedisplay();
     glutTimerFunc(16, update, 0);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Keyboard  (special keys: arrow keys)
+// ─────────────────────────────────────────────────────────────────────────────
+void specialDown(int key, int /*x*/, int /*y*/)
+{
+    if (key == GLUT_KEY_LEFT)  charLeft  = true;
+    if (key == GLUT_KEY_RIGHT) charRight = true;
+}
+
+void specialUp(int key, int /*x*/, int /*y*/)
+{
+    if (key == GLUT_KEY_LEFT)  charLeft  = false;
+    if (key == GLUT_KEY_RIGHT) charRight = false;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -468,12 +525,14 @@ int main(int argc, char **argv)
 {
     glutInit(&argc, argv);
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
-    glutInitWindowSize(1200, 700);
+    glutInitWindowSize(1920,  1080);
     glutInitWindowPosition(60, 60);
     glutCreateWindow("Animated City Road Scene");
 
     init();
     glutDisplayFunc(display);
+    glutSpecialFunc(specialDown);
+    glutSpecialUpFunc(specialUp);
     glutTimerFunc(16, update, 0);
     glutMainLoop();
     return 0;
